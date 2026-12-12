@@ -1,0 +1,22 @@
+# Fork Maintenance Changelog (`Suduzuikuai/BiliNote`)
+
+基于上游仓库 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5`（2026-08-25）维护。
+
+## `v2.4.5-fix1` (2026-12-12)
+
+### Bug Fixes
+- **Windows 后端日志乱码 (`backend/main.py`)**：在进程入口强制 `sys.stdout` / `sys.stderr` 使用 UTF-8 编码并设置 `PYTHONIOENCODING=utf-8`，修复 Tauri 日志面板中文全部显示为乱码的问题。
+- **FFmpeg 健康检查撑爆 `PATH` 导致 `ffprobe.exe (0xc0000017)` (`backend/ffmpeg_helper.py`)**：新增 `_prepend_to_path_once()` 规范化去重，彻底解决持续运行约 20~30 分钟后环境变量超过 Windows 32 KB 上限导致抽帧崩溃的问题（参考上游 Issue #468 / PR #477）。
+- **AI 问答索引必败 — ChromaDB 打包遗漏 (`backend/build.bat`)**：PyInstaller 打包命令补充 `--collect-all chromadb --collect-all chromadb_rust_bindings --hidden-import chromadb.api.rust --hidden-import chromadb.telemetry.product.posthog --hidden-import posthog`，并在预编译后端中升级 `yt-dlp` 至 `2026.12.6`。
+- **YouTube Cookie 未生效与 HTTP 416 报错 (`backend/app/downloaders/youtube_downloader.py`)**：接入 `CookieConfigManager().get('youtube')`，同时兼容标准多行 Netscape、被单行输入框压成空格分隔的 Netscape 以及 `key=value;` Header 格式；下载前自动清理同视频 `.part` 残留避免 HTTP 416；任务结束后自动清理临时 Cookie 文件（参考上游 Issue #480）。
+- **B 站大视频下载绕道全局代理导致断流 (`backend/app/downloaders/bilibili_downloader.py`)**：B 站下载器默认强制直连（`proxy=""`），不再被全局海外代理劫持；同时支持在 `config/downloader.json` 的 `bilibili` 字段下按需设置 `"proxy"`（置空默认直连，`"system"` 跟随系统代理，或填具体代理 URL），并在下载前清理同视频 `.part` 残留。
+- **过滤 B 站 `*.mcdn.bilivideo.cn` PCDN 超时节点 + 抽帧优选 720p 正规机房流 (`backend/app/downloaders/bilibili_downloader.py`)**：通过 `yt-dlp` 格式选择器优先排除 `*.mcdn.bilivideo.cn` 边缘节点，视频抽帧优先下载 `<=720p` 正规机房 MP4（画质满足 960×540 拼图且大幅降低体积与超时概率）。
+- **B 站识别到字幕仍重复下载音频 (`backend/app/downloaders/bilibili_downloader.py`)**：合入上游 PR #460，`download()` 支持 `skip_download=True` 跳过音频下载。
+- **必剪（BCut）ASR 接口抗风控重试 (`backend/app/transcriber/bcut.py`)**：合入上游 PR #447，针对 `139201` / `-400` / `-500` / HTTP `412` / `5xx` 及网络超时增加指数退避重试。
+- **Groq 音频转写缺默认模型报 400 (`backend/app/transcriber/groq.py`)**：`GROQ_TRANSCRIBER_MODEL` 为空时默认回退 `whisper-large-v3-turbo`（参考上游 Issue #456）。
+
+### Improvements
+- **视频理解智能抽帧 + 感知哈希（dHash）去重 (`backend/app/utils/video_reader.py`)**：合入上游 PR #465 使用 `ffmpeg` 场景检测（`select='gt(scene,0.3)'`）按切点采样，并将原有整帧字节 MD5 去重升级为 64-bit 差异感知哈希（dHash，汉明距离 ≤ 5 去重），解决真人画中画课程中因讲师微动导致的去重失效问题（参考上游 Issue #464）。
+
+### Upstream Credits
+感谢上游原作者 [JefferyHcool](https://github.com/JefferyHcool) 及社区 PR 贡献者（PR #447、#460、#465、#477）。

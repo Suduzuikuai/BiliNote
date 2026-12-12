@@ -36,6 +36,19 @@ def _load_dotenv_from_multiple_paths():
 
 
 _load_dotenv_from_multiple_paths()
+def _prepend_to_path_once(target_dir: str) -> None:
+    """将目录加入 PATH 头部，若已存在则跳过，防止高频健康检查无限膨胀 PATH。"""
+    current_path = os.environ.get("PATH", "")
+    norm_target = os.path.normcase(os.path.normpath(target_dir))
+    existing = [
+        os.path.normcase(os.path.normpath(p))
+        for p in current_path.split(os.pathsep)
+        if p
+    ]
+    if norm_target not in existing:
+        os.environ["PATH"] = target_dir + os.pathsep + current_path if current_path else target_dir
+
+
 def check_ffmpeg_exists() -> bool:
     """
     检查 ffmpeg 是否可用。优先使用 FFMPEG_BIN_PATH 环境变量指定的路径。
@@ -43,7 +56,7 @@ def check_ffmpeg_exists() -> bool:
     ffmpeg_bin_path = os.getenv("FFMPEG_BIN_PATH")
     logger.info(f"FFMPEG_BIN_PATH: {ffmpeg_bin_path}")
     if ffmpeg_bin_path and os.path.isdir(ffmpeg_bin_path):
-        os.environ["PATH"] = ffmpeg_bin_path + os.pathsep + os.environ.get("PATH", "")
+        _prepend_to_path_once(ffmpeg_bin_path)
         logger.info(f"使用FFMPEG_BIN_PATH: {ffmpeg_bin_path}")
     else:
         # 遍历系统PATH寻找ffmpeg.exe
@@ -52,7 +65,7 @@ def check_ffmpeg_exists() -> bool:
         for path_dir in path_dirs:
             ffmpeg_exe_path = os.path.join(path_dir, "ffmpeg.exe")
             if os.path.isfile(ffmpeg_exe_path):
-                os.environ["PATH"] = path_dir + os.pathsep + system_path
+                _prepend_to_path_once(path_dir)
                 logger.info(f"在系统PATH中找到ffmpeg: {path_dir}")
                 break
     try:

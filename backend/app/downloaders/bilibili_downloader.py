@@ -30,6 +30,27 @@ class BilibiliDownloader(Downloader, ABC):
         self._cookie_mgr = CookieConfigManager()
         self._cookie = self._cookie_mgr.get('bilibili')
         self._cookiefile = self._write_netscape_cookie_file()
+        self._proxy = self._resolve_platform_proxy()
+
+    def _resolve_platform_proxy(self) -> Optional[str]:
+        """读取 downloader.json 中 bilibili.proxy：
+        - 未配置或为空：返回 ''，强制 yt-dlp 直连国内 B 站 CDN，避免被全局海外代理劫持断流；
+        - 设为 'system'：返回 None，跟随系统/全局代理；
+        - 设为具体代理地址（如 http://127.0.0.1:7890）：使用该独立代理。
+        """
+        try:
+            data = self._cookie_mgr._read()
+            raw_proxy = (data.get('bilibili') or {}).get('proxy')
+            if isinstance(raw_proxy, str):
+                raw_proxy = raw_proxy.strip()
+                if raw_proxy.lower() == 'system':
+                    return None
+                if raw_proxy:
+                    logger.info("B站下载器使用独立代理: %s", raw_proxy)
+                    return raw_proxy
+        except Exception as e:
+            logger.warning("读取 B站独立代理配置失败，默认直连: %s", e)
+        return ""
 
     def _write_netscape_cookie_file(self) -> Optional[str]:
         """将 Cookie 写入 Netscape 格式临时文件，返回文件路径（供 yt-dlp cookiefile 使用）"""
@@ -52,7 +73,8 @@ class BilibiliDownloader(Downloader, ABC):
         video_url: str,
         output_dir: Union[str, None] = None,
         quality: DownloadQuality = "fast",
-        need_video:Optional[bool]=False
+        need_video:Optional[bool]=False,
+        skip_download: bool = False
     ) -> AudioDownloadResult:
         if output_dir is None:
             output_dir = get_data_dir()
@@ -64,7 +86,7 @@ class BilibiliDownloader(Downloader, ABC):
 
         ydl_opts = {
             **YDL_RETRY_OPTS,
-            'format': 'bestaudio[ext=m4a]/bestaudio/best',
+            'format': 'bestaudio[ext=m4a][url!*=.mcdn.bilivideo.cn]/bestaudio[url!*=.mcdn.bilivideo.cn]/bestaudio[ext=m4a]/bestaudio/best',
             'outtmpl': output_path,
             'http_headers': {'Referer': 'https://www.bilibili.com'},
             'postprocessors': [
@@ -79,14 +101,17 @@ class BilibiliDownloader(Downloader, ABC):
         }
         if self._cookiefile:
             ydl_opts['cookiefile'] = self._cookiefile
+        if self._proxy is not None:
+            ydl_opts['proxy'] = self._proxy
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(video_url, download=True)
+            # skip_download=True 时只提取元信息(标题/时长/封面)，不下载音视频文件
+            info = ydl.extract_info(video_url, download=not skip_download)
             video_id = info.get("id")
             title = info.get("title")
             duration = info.get("duration", 0)
             cover_url = info.get("thumbnail")
-            audio_path = os.path.join(output_dir, f"{video_id}.mp3")
+            audio_path = os.path.join(output_dir, f"{video_id}.mp3") if not skip_download else None
 
         return AudioDownloadResult(
             file_path=audio_path,
@@ -124,7 +149,7 @@ class BilibiliDownloader(Downloader, ABC):
 
         ydl_opts = {
             **YDL_RETRY_OPTS,
-            'format': 'bv*[ext=mp4]/bestvideo+bestaudio/best',
+            'format': 'bv*[height<=720][ext=mp4][url!*=.mcdn.bilivideo.cn]/bv*[ext=mp4][url!*=.mcdn.bilivideo.cn]/bv*[height<=720][ext=mp4]/bv*[ext=mp4]/best',
             'outtmpl': output_path,
             'http_headers': {'Referer': 'https://www.bilibili.com'},
             'noplaylist': True,
@@ -133,6 +158,15 @@ class BilibiliDownloader(Downloader, ABC):
         }
         if self._cookiefile:
             ydl_opts['cookiefile'] = self._cookiefile
+        if self._proxy is not None:
+            ydl_opts['proxy'] = self._proxy
+        try:
+            for fname in os.listdir(output_dir):
+                if fname.startswith(video_id) and fname.endswith(".part"):
+                    os.remove(os.path.join(output_dir, fname))
+                    logger.info("已清理 B站残留分片文件: %s", fname)
+        except OSError:
+            pass
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(video_url, download=True)
@@ -199,6 +233,8 @@ class BilibiliDownloader(Downloader, ABC):
         if self._cookiefile:
             ydl_opts['cookiefile'] = self._cookiefile
             ydl_opts['http_headers'] = {'Referer': 'https://www.bilibili.com'}
+        if self._proxy is not None:
+            ydl_opts['proxy'] = self._proxy
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:

@@ -1,4 +1,15 @@
 import os
+import sys
+
+# 强制 Windows 下 stdout/stderr 使用 UTF-8，彻底修复 Tauri 后端日志面板中文乱码
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+for _stream in (sys.stdout, sys.stderr):
+    if _stream is not None and hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
 from contextlib import asynccontextmanager
 
 import uvicorn

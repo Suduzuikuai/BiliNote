@@ -44,7 +44,7 @@ class GroqTranscriber(Transcriber, ABC):
         with open(filename, "rb") as file:
             transcription = client.audio.transcriptions.create(
                 file=(filename, file.read()),
-                model=os.getenv('GROQ_TRANSCRIBER_MODEL'),
+                model=os.getenv('GROQ_TRANSCRIBER_MODEL') or 'whisper-large-v3-turbo',
                 response_format="verbose_json",
             )
             print(transcription.text)

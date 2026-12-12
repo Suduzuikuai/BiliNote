@@ -3,8 +3,31 @@
     <p align="center">
   <img src="./doc/icon.svg" alt="BiliNote Banner" width="50" height="50"  />
 </p>
-<h1 align="center" > BiliNote v2.4.4</h1>
+<h1 align="center" > BiliNote v2.4.5-fix1（社区维护修复版）</h1>
 </div>
+
+> **📌 Fork 维护说明（2026-12-12 更新）**
+> 本仓库基于上游 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5` 维护，针对 Windows 桌面端实际使用中遇到的高频 Bug 与上游尚未合并的优质社区 PR 进行了集中修复与实测验证。详见 [CHANGELOG_FORK.md](./CHANGELOG_FORK.md)。
+>
+> **本次 `v2.4.5-fix1` 核心修复与增强（共 10 项）：**
+> 1. **修复 Windows 后端日志面板中文乱码**：强制 `stdout`/`stderr` 使用 UTF-8 编码（`backend/main.py`）。
+> 2. **彻底根治 `ffprobe.exe (0xc0000017)` 崩溃**：`check_ffmpeg_exists()` 增加 `PATH` 去重，防止每 5 秒轮询撑爆 Windows 32 KB 环境变量上限（对应上游 Issue #468 / PR #477）。
+> 3. **修复 AI 问答向量索引必败（ChromaDB 漏打包）**：PyInstaller 打包补全 `chromadb`、`chromadb_rust_bindings`、`posthog` 依赖，并升级内嵌 `yt-dlp` 至 `2026.12.6`。
+> 4. **打通 YouTube Cookie 认证 + 自动清理 `.part` 防 416**：`YoutubeDownloader` 接入 `CookieConfigManager`，同时兼容标准多行 Netscape、被前端单行框压扁的 Netscape 与 `key=value;` Header 格式，下载前清理损坏 `.part`、结束后删除临时 Cookie 文件（对应上游 Issue #480）。
+> 5. **B 站下载默认直连国内 CDN + 支持分平台独立代理**：避免 B 站大视频被全局海外代理劫持导致 `SSL EOF` / 断流；同时支持在 `config/downloader.json` 中为 `bilibili` 单独配置 `proxy`（置空默认直连，`"system"` 跟随系统代理，或填具体代理地址）。
+> 6. **过滤 B 站 PCDN/MCDN 慢节点 + 抽帧优选 720p 正规机房流**：自动过滤极易 30 秒连接超时的 `*.mcdn.bilivideo.cn` 边缘节点，抽帧下载优先选用 `<=720p` 正规机房 MP4（画质满足 960×540 拼图且体积缩小 4～5 倍、下载提速显著）。
+> 7. **B 站有字幕时跳过音频下载**：合入上游 PR #460，识别到字幕后只拉元信息，不再重复下载整段音频。
+> 8. **必剪（BCut）ASR 自动重试**：合入上游 PR #447，遇到风控抖动（`139201` / `412` / `5xx` / 超时）自动指数退避重试。
+> 9. **视频抽帧升级为「场景检测 + 64-bit 感知哈希（dHash）去重」**：合入上游 PR #465（`ffmpeg scene > 0.3` 智能切点采样），并用 Pillow dHash（汉明距离 ≤ 5）取代原版脆弱的整帧字节 MD5 去重，解决讲师画中画微动导致去重失效的问题（对应上游 Issue #464）。
+> 10. **Groq 音频转写默认模型兜底**：`GROQ_TRANSCRIBER_MODEL` 未配置时默认回退 `whisper-large-v3-turbo`，不再报 `400 invalid_model`（对应上游 Issue #456）。
+>
+> **⬇️ Windows 桌面端快速升级方式：**
+> 1. 先安装官方 `BiliNote v2.4.5` Windows 桌面端（若已安装可跳过）；
+> 2. 前往本仓库 [Releases](https://github.com/Suduzuikuai/BiliNote/releases) 下载 `BiliNoteBackend-v2.4.5-fix1-win-x64.zip`；
+> 3. 彻底关闭 BiliNote，将压缩包内的 `BiliNoteBackend.exe` 与 `_internal` 解压覆盖到 `%LOCALAPPDATA%\BiliNote\` 目录（不影响原有数据库、笔记与配置）；
+> 4. 重新启动 BiliNote 即可生效。配套浏览器扩展亦同步提供在 Releases 中。
+
+---
 
 <p align="center"><i>AI 视频笔记生成工具 让 AI 为你的视频做笔记</i></p>
 
