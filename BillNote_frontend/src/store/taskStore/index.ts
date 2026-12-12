@@ -58,21 +58,34 @@ export interface Task {
 
 interface TaskStore {
   tasks: Task[]
+  deletedTaskIds: string[]
   currentTaskId: string | null
-  addPendingTask: (taskId: string, platform: string) => void
+  addPendingTask: (taskId: string, platform: string, formData?: any) => void
+  upsertExternalTask: (task: Task) => void
   updateTaskContent: (id: string, data: Partial<Omit<Task, 'id' | 'createdAt'>>) => void
   removeTask: (id: string) => void
   clearTasks: () => void
   setCurrentTask: (taskId: string | null) => void
   getCurrentTask: () => Task | null
-  retryTask: (id: string) => void
+  retryTask: (id: string, payload?: any) => void
 }
 
 export const useTaskStore = create<TaskStore>()(
   persist(
     (set, get) => ({
       tasks: [],
+      deletedTaskIds: [],
       currentTaskId: null,
+
+      upsertExternalTask: (incomingTask: Task) =>
+        set(state => {
+          if (state.deletedTaskIds?.includes(incomingTask.id)) return state
+          if (state.tasks.some(t => t.id === incomingTask.id)) return state
+          const merged = [incomingTask, ...state.tasks].sort(
+            (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+          )
+          return { tasks: merged }
+        }),
 
       addPendingTask: (taskId: string, platform: string, formData: any) =>
 
@@ -206,9 +219,10 @@ export const useTaskStore = create<TaskStore>()(
       removeTask: async id => {
         const task = get().tasks.find(t => t.id === id)
 
-        // 更新 Zustand 状态
+        // 更新 Zustand 状态，并记录已删除 ID 防止后台自动同步重新拉回
         set(state => ({
           tasks: state.tasks.filter(task => task.id !== id),
+          deletedTaskIds: Array.from(new Set([...(state.deletedTaskIds || []), id])),
           currentTaskId: state.currentTaskId === id ? null : state.currentTaskId,
         }))
 
@@ -221,7 +235,14 @@ export const useTaskStore = create<TaskStore>()(
         }
       },
 
-      clearTasks: () => set({ tasks: [], currentTaskId: null }),
+      clearTasks: () =>
+        set(state => ({
+          tasks: [],
+          deletedTaskIds: Array.from(
+            new Set([...(state.deletedTaskIds || []), ...state.tasks.map(t => t.id)])
+          ),
+          currentTaskId: null,
+        })),
 
       setCurrentTask: taskId => set({ currentTaskId: taskId }),
     }),

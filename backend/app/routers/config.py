@@ -23,24 +23,24 @@ transcriber_config_manager = TranscriberConfigManager()
 
 class CookieUpdateRequest(BaseModel):
     platform: str
-    cookie: str
+    cookie: str = ""
+    proxy: Optional[str] = None
 
 
 @router.get("/get_downloader_cookie/{platform}")
 def get_cookie(platform: str):
-    cookie = cookie_manager.get(platform)
-    if not cookie:
-        return R.success(msg='未找到Cookies')
+    cookie = cookie_manager.get(platform) or ""
+    proxy = cookie_manager.get_proxy(platform) or ""
     return R.success(
-        data={"platform": platform, "cookie": cookie}
+        data={"platform": platform, "cookie": cookie, "proxy": proxy}
     )
 
 
 @router.post("/update_downloader_cookie")
 def update_cookie(data: CookieUpdateRequest):
-    cookie_manager.set(data.platform, data.cookie)
+    cookie_manager.set(data.platform, data.cookie, proxy=data.proxy)
     return R.success(
-
+        data={"platform": data.platform, "cookie": data.cookie, "proxy": data.proxy or ""}
     )
 
 class TranscriberConfigRequest(BaseModel):

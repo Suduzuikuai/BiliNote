@@ -2,6 +2,17 @@
 
 基于上游仓库 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5`（2026-08-25）维护。
 
+## `v2.4.6` (2026-12-12)
+
+### New Features
+- **Chrome 扩展 → 桌面端「生成历史」自动实时同步**：
+  - 后端 `note.py` 在发起任务时落盘 `{task_id}.meta.json`，并新增 `GET /api/list_tasks` 聚合所有本地任务摘要；
+  - 桌面端 `taskStore` 与 `useTaskPolling` 启动时、每 5 秒及窗口切回前台自动同步扩展生成的笔记（进行中任务实时接管轮询，已完成任务自动载入正文与原文参照），并持久化 `deletedTaskIds` 防止已删除笔记复活。
+- **「下载配置」页新增分平台独立代理与多行 Cookie 框**：
+  - 后端 `CookieConfigManager` 与 `/get_downloader_cookie` / `/update_downloader_cookie` 扩展支持 `proxy` 字段；
+  - 前端 `DownloaderForm` 为每个平台新增「独立代理地址」输入框（置空默认跟随当前电脑/全局代理）与「强制直连（不走代理）」开关（国内 B 站推荐开启），同时将 Cookie 输入框改为多行 `<textarea>`，彻底解决粘贴 Netscape 格式丢换行符问题。
+- **CI 完整桌面安装包构建**：修复 GitHub Actions Windows/macOS PyInstaller 打包 `chromadb` 隐藏依赖与 `setuptools<81` 兼容问题，打 tag 自动产出完整 `Setup.exe` / `.msi` / `.dmg`。
+
 ## `v2.4.5-fix1` (2026-12-12)
 
 ### Bug Fixes

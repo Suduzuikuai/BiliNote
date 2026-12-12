@@ -25,9 +25,17 @@ class CookieConfigManager:
         data = self._read()
         return data.get(platform, {}).get("cookie")
 
-    def set(self, platform: str, cookie: str):
+    def get_proxy(self, platform: str) -> Optional[str]:
         data = self._read()
-        data[platform] = {"cookie": cookie}
+        return data.get(platform, {}).get("proxy")
+
+    def set(self, platform: str, cookie: str, proxy: Optional[str] = None):
+        data = self._read()
+        existing = data.get(platform, {})
+        updated = {**existing, "cookie": cookie}
+        if proxy is not None:
+            updated["proxy"] = proxy.strip()
+        data[platform] = updated
         self._write(data)
 
     def delete(self, platform: str):

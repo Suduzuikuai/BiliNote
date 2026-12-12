@@ -34,23 +34,21 @@ class BilibiliDownloader(Downloader, ABC):
 
     def _resolve_platform_proxy(self) -> Optional[str]:
         """读取 downloader.json 中 bilibili.proxy：
-        - 未配置或为空：返回 ''，强制 yt-dlp 直连国内 B 站 CDN，避免被全局海外代理劫持断流；
-        - 设为 'system'：返回 None，跟随系统/全局代理；
-        - 设为具体代理地址（如 http://127.0.0.1:7890）：使用该独立代理。
+        - 'direct' / 'none'：返回 ''，强制 yt-dlp 直连国内 B 站 CDN；
+        - 具体代理地址（如 http://127.0.0.1:7890）：使用该独立代理；
+        - 置空（未配置）：返回 None，默认遵循当前电脑/全局代理（用户显式要求：置空才选默认系统代理）。
         """
         try:
-            data = self._cookie_mgr._read()
-            raw_proxy = (data.get('bilibili') or {}).get('proxy')
-            if isinstance(raw_proxy, str):
-                raw_proxy = raw_proxy.strip()
-                if raw_proxy.lower() == 'system':
-                    return None
-                if raw_proxy:
-                    logger.info("B站下载器使用独立代理: %s", raw_proxy)
-                    return raw_proxy
+            raw_proxy = (self._cookie_mgr.get_proxy('bilibili') or "").strip()
+            if raw_proxy.lower() in ('direct', 'none'):
+                logger.info("B站下载器使用独立配置：直连（不走代理）")
+                return ""
+            if raw_proxy:
+                logger.info("B站下载器使用独立代理: %s", raw_proxy)
+                return raw_proxy
         except Exception as e:
-            logger.warning("读取 B站独立代理配置失败，默认直连: %s", e)
-        return ""
+            logger.warning("读取 B站独立代理配置失败，回退默认代理: %s", e)
+        return None
 
     def _write_netscape_cookie_file(self) -> Optional[str]:
         """将 Cookie 写入 Netscape 格式临时文件，返回文件路径（供 yt-dlp cookiefile 使用）"""

@@ -20,11 +20,25 @@ logger = logging.getLogger(__name__)
 
 
 def _apply_proxy(ydl_opts: dict) -> dict:
-    """YouTube 在国内需要代理。配置了全局代理就塞进 yt-dlp opts。"""
+    """优先使用 downloader.json 中的 youtube 独立代理；
+    - 'direct' / 'none'：强制直连（proxy=''）；
+    - 具体代理 URL：走该独立代理；
+    - 置空：默认回退全局/当前电脑系统代理。
+    """
+    raw_proxy = (CookieConfigManager().get_proxy('youtube') or "").strip()
+    if raw_proxy.lower() in ("direct", "none"):
+        ydl_opts['proxy'] = ''
+        logger.info("yt-dlp YouTube 使用独立配置：直连（不走代理）")
+        return ydl_opts
+    if raw_proxy:
+        ydl_opts['proxy'] = raw_proxy
+        logger.info(f"yt-dlp YouTube 走独立代理: {raw_proxy}")
+        return ydl_opts
+
     proxy = ProxyConfigManager().get_proxy_url()
     if proxy:
         ydl_opts['proxy'] = proxy
-        logger.info(f"yt-dlp 走代理: {proxy}")
+        logger.info(f"yt-dlp YouTube 走全局/系统代理: {proxy}")
     return ydl_opts
 
 

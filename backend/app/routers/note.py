@@ -2,6 +2,7 @@
 import json
 import os
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
@@ -228,6 +229,32 @@ def generate_note(data: VideoRequest, background_tasks: BackgroundTasks):
         # 统一先写入 PENDING，表示已进入队列等待串行执行
         NoteGenerator()._update_status(task_id, TaskStatus.PENDING)
 
+        # 落盘任务元信息，供桌面端与浏览器扩展跨端自动同步历史列表
+        try:
+            os.makedirs(NOTE_OUTPUT_DIR, exist_ok=True)
+            meta_path = os.path.join(NOTE_OUTPUT_DIR, f"{task_id}.meta.json")
+            meta_payload = {
+                "task_id": task_id,
+                "video_url": data.video_url,
+                "platform": data.platform,
+                "quality": str(data.quality.value if hasattr(data.quality, "value") else data.quality),
+                "link": data.link,
+                "screenshot": data.screenshot,
+                "model_name": data.model_name,
+                "provider_id": data.provider_id,
+                "format": data.format,
+                "style": data.style,
+                "extras": data.extras,
+                "video_understanding": data.video_understanding,
+                "video_interval": data.video_interval,
+                "grid_size": data.grid_size,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }
+            with open(meta_path, "w", encoding="utf-8") as mf:
+                json.dump(meta_payload, mf, ensure_ascii=False, indent=2)
+        except Exception as e:
+            logger.warning(f"写入任务元信息失败 (task_id={task_id}): {e}")
+
         # 客户端已经抓好字幕的话，写到转写缓存文件，NoteGenerator 的 cache-hit 逻辑会直接用上
         if data.prefetched_transcript:
             try:
@@ -301,6 +328,113 @@ def get_task_status(task_id: str):
         "message": "任务排队中",
         "task_id": task_id
     })
+
+
+@router.get("/list_tasks")
+def list_tasks(limit: int = 100):
+    """列出本地 note_results 中所有任务摘要（含桌面端与浏览器扩展发起的任务），按时间倒序。"""
+    if not os.path.isdir(NOTE_OUTPUT_DIR):
+        return R.success({"tasks": []})
+
+    task_ids: set[str] = set()
+    for fname in os.listdir(NOTE_OUTPUT_DIR):
+        if fname.endswith(".status.json") and not fname.endswith("_markdown.status.json"):
+            task_ids.add(fname[:-len(".status.json")])
+        elif fname.endswith(".meta.json"):
+            task_ids.add(fname[:-len(".meta.json")])
+        elif (
+            fname.endswith(".json")
+            and not fname.endswith("_transcript.json")
+            and not fname.endswith("_audio.json")
+            and not fname.endswith(".status.json")
+            and not fname.endswith(".meta.json")
+        ):
+            task_ids.add(fname[:-len(".json")])
+
+    items = []
+    for tid in task_ids:
+        status_path = os.path.join(NOTE_OUTPUT_DIR, f"{tid}.status.json")
+        result_path = os.path.join(NOTE_OUTPUT_DIR, f"{tid}.json")
+        meta_path = os.path.join(NOTE_OUTPUT_DIR, f"{tid}.meta.json")
+
+        status = TaskStatus.PENDING.value
+        message = ""
+        mtime = 0.0
+
+        if os.path.exists(status_path):
+            try:
+                mtime = max(mtime, os.path.getmtime(status_path))
+                with open(status_path, "r", encoding="utf-8") as sf:
+                    sc = json.load(sf)
+                status = sc.get("status", status)
+                message = sc.get("message", "")
+            except Exception:
+                pass
+
+        meta: dict = {}
+        if os.path.exists(meta_path):
+            try:
+                mtime = max(mtime, os.path.getmtime(meta_path))
+                with open(meta_path, "r", encoding="utf-8") as mf:
+                    meta = json.load(mf)
+            except Exception:
+                pass
+
+        has_result = os.path.exists(result_path)
+        title = ""
+        cover_url = ""
+        duration = 0
+        video_id = ""
+        platform = meta.get("platform", "")
+        if has_result:
+            try:
+                mtime = max(mtime, os.path.getmtime(result_path))
+                with open(result_path, "r", encoding="utf-8") as rf:
+                    rc = json.load(rf)
+                audio_meta = rc.get("audio_meta") or {}
+                title = audio_meta.get("title", "")
+                cover_url = audio_meta.get("cover_url", "")
+                duration = audio_meta.get("duration", 0)
+                video_id = audio_meta.get("video_id", "")
+                platform = audio_meta.get("platform") or platform
+                if not os.path.exists(status_path):
+                    status = TaskStatus.SUCCESS.value
+            except Exception:
+                pass
+
+        created_at = meta.get("created_at") or (
+            datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat() if mtime else ""
+        )
+        items.append({
+            "task_id": tid,
+            "status": status,
+            "message": message,
+            "has_result": has_result,
+            "created_at": created_at,
+            "sort_ts": mtime,
+            "platform": platform or "bilibili",
+            "title": title,
+            "cover_url": cover_url,
+            "duration": duration,
+            "video_id": video_id,
+            "form_data": {
+                "video_url": meta.get("video_url", ""),
+                "platform": platform or "bilibili",
+                "quality": meta.get("quality", "medium"),
+                "link": meta.get("link", False),
+                "screenshot": meta.get("screenshot", False),
+                "model_name": meta.get("model_name", ""),
+                "provider_id": meta.get("provider_id", ""),
+                "format": meta.get("format") or [],
+                "style": meta.get("style", "minimal"),
+                "extras": meta.get("extras", ""),
+            },
+        })
+
+    items.sort(key=lambda x: x["sort_ts"], reverse=True)
+    for it in items:
+        it.pop("sort_ts", None)
+    return R.success({"tasks": items[:limit]})
 
 
 @router.get("/image_proxy")

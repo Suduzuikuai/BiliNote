@@ -34,6 +34,11 @@ pyinstaller \
   --hidden-import uvicorn \
   --hidden-import fastapi \
   --hidden-import starlette \
+  --hidden-import chromadb.api.rust \
+  --hidden-import chromadb.telemetry.product.posthog \
+  --hidden-import posthog \
+  --collect-all chromadb \
+  --collect-all chromadb_rust_bindings \
   --add-data "app/db/builtin_providers.json:." \
   --add-data ".env:." \
   "$(pwd)/backend/main.py"

@@ -73,3 +73,13 @@ export const get_task_status = async (task_id: string) => {
     throw e // 抛出错误以便调用方处理
   }
 }
+
+export const list_tasks = async (limit = 100) => {
+  try {
+    return await request.get('/list_tasks', { params: { limit } })
+  } catch (e) {
+    // 后台静默同步失败不弹 toast 打扰用户
+    console.warn('同步任务列表失败:', e)
+    return null
+  }
+}
