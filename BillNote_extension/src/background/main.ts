@@ -1,9 +1,16 @@
 import { onMessage } from 'webext-bridge/background'
-import type { Settings, TaskRecord } from '~/logic/types'
+import type { CookieSyncStateMap, Settings, TaskRecord } from '~/logic/types'
 import { DEFAULT_SETTINGS, MAX_TASKS, SETTINGS_KEY, TASKS_KEY } from '~/logic/constants'
 import { detectPlatform } from '~/logic/platform'
 import { fetchBilibiliSubtitle } from '~/logic/bilibili-subtitle'
 import { normalizeVideoTitle } from '~/logic/task-display'
+import {
+  syncAllCookiesDirect,
+  syncPlatformCookieDirect,
+  type CookiePlatform,
+} from '~/logic/cookies'
+
+const ALARM_COOKIE_SYNC = 'bilinote-cookie-auto-sync'
 
 // only on dev mode
 if (import.meta.hot) {
@@ -68,6 +75,16 @@ async function startTask(url: string, title?: string): Promise<{ ok: boolean, ta
     return { ok: false, error: '请先在设置页选择供应商与模型' }
 
   const backend = settings.backendUrl.replace(/\/$/, '')
+
+  // 发起任务前顺手同步该平台最新 Cookie（有变化才推送，失败不阻塞任务提交）
+  if (settings.autoSyncCookies !== false && platform !== 'local') {
+    try {
+      await syncPlatformCookieDirect(platform as CookiePlatform, backend)
+    }
+    catch (e) {
+      console.warn(`任务前自动同步 ${platform} Cookie 失败（忽略继续）：`, e)
+    }
+  }
 
   // B 站：先在浏览器里抓字幕（带本地登录态 cookie），随提交带过去
   const prefetched = platform === 'bilibili' ? await fetchBilibiliSubtitle(url) : null
@@ -140,10 +157,61 @@ onMessage<{ url: string; title?: string }, 'bilinote-start'>('bilinote-start', a
   return result
 })
 
+// ---------- 自动定时同步 Cookie ----------
+
+async function configureCookieSyncAlarm() {
+  try {
+    const settings = await readSettings()
+    await browser.alarms.clear(ALARM_COOKIE_SYNC)
+    if (settings.autoSyncCookies === false)
+      return
+    const period = Math.max(5, Number(settings.cookieSyncIntervalMinutes) || 30)
+    await browser.alarms.create(ALARM_COOKIE_SYNC, {
+      delayInMinutes: 1,
+      periodInMinutes: period,
+    })
+  }
+  catch (e) {
+    console.warn('配置 Cookie 自动同步定时器失败：', e)
+  }
+}
+
+async function runAutoCookieSync(force = false): Promise<CookieSyncStateMap> {
+  const settings = await readSettings()
+  if (!force && settings.autoSyncCookies === false)
+    return {}
+  const platforms = (settings.autoSyncPlatforms && settings.autoSyncPlatforms.length > 0
+    ? settings.autoSyncPlatforms
+    : ['bilibili', 'youtube']) as CookiePlatform[]
+  const backend = settings.backendUrl.replace(/\/$/, '')
+  return syncAllCookiesDirect(backend, platforms, { force })
+}
+
+browser.alarms?.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === ALARM_COOKIE_SYNC)
+    await runAutoCookieSync(false)
+})
+
+browser.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === 'local' && changes[SETTINGS_KEY])
+    configureCookieSyncAlarm()
+})
+
+browser.runtime.onStartup?.addListener(() => {
+  configureCookieSyncAlarm()
+  runAutoCookieSync(false)
+})
+
+onMessage<{ force?: boolean }, 'bilinote-sync-cookies-now'>('bilinote-sync-cookies-now', async ({ data }) => {
+  return runAutoCookieSync(data?.force ?? true)
+})
+
 // ---------- 安装时事件 ----------
 
 browser.runtime.onInstalled.addListener(() => {
   console.log('BiliNote extension installed')
+  configureCookieSyncAlarm()
+  runAutoCookieSync(false)
 
   // 右键菜单：在视频页或视频链接上"用 BiliNote 总结"
   try {

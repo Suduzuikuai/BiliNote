@@ -2,6 +2,14 @@
 
 基于上游仓库 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5`（2026-08-25）维护。
 
+## `v2.4.9` (2026-12-13)
+
+### Extension Auto Cookie Sync
+- **浏览器扩展内嵌自动定时同步多平台 Cookie (`BillNote_extension`)**：
+  - 新增 MV3 原生 `alarms` 定时同步（默认每 30 分钟，支持 15/30/60/180 分钟切换）、浏览器启动同步、以及每次点击生成笔记前即时同步，仅在 Cookie 内容哈希变化时推送，且绝不覆盖后端独立代理配置；
+  - YouTube 自动导出标准 7 列 **Netscape HTTP Cookie** 格式（完整保留 `domain`/`secure`/`expirationDate`），B 站/抖音/快手保持 `name=value;` 格式，彻底告别 YouTube 令牌轮换过期导致的风控报错；
+  - 扩展设置页「下载配置」新增自动同步开关、同步周期、平台勾选（默认 B 站 + YouTube）、各平台同步状态徽标与「立即同步所选平台」按钮。
+
 ## `v2.4.8` (2026-12-13)
 
 ### Performance & Concurrency
