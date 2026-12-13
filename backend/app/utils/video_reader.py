@@ -2,7 +2,9 @@ import base64
 import hashlib
 import os
 import re
+import shutil
 import subprocess
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import ffmpeg
 from PIL import Image, ImageDraw, ImageFont
@@ -34,9 +36,12 @@ class VideoReader:
         self.unit_width = unit_width
         self.unit_height = unit_height
         self.save_quality = save_quality
-        self.frame_dir = frame_dir or get_app_dir("output_frames")
-        self.grid_dir = grid_dir or get_app_dir("grid_output")
-        print(f"视频路径：{video_path}",self.frame_dir,self.grid_dir)
+        run_id = uuid.uuid4().hex[:12]
+        self._owns_frame_dir = frame_dir is None
+        self._owns_grid_dir = grid_dir is None
+        self.frame_dir = frame_dir or os.path.join(get_app_dir("output_frames"), run_id)
+        self.grid_dir = grid_dir or os.path.join(get_app_dir("grid_output"), run_id)
+        logger.info(f"初始化 VideoReader: video={video_path}, frame_dir={self.frame_dir}, grid_dir={self.grid_dir}")
         self.font_path = font_path
 
     @staticmethod
@@ -218,28 +223,25 @@ class VideoReader:
     def run(self)->list[str]:
         logger.info("开始提取视频帧...")
         try:
-            # 确保目录存在
-            print(self.frame_dir,self.grid_dir)
+            # 每个任务使用独立隔离的 frame_dir / grid_dir，彻底支持多任务并发抽帧不互相清空
             os.makedirs(self.frame_dir, exist_ok=True)
             os.makedirs(self.grid_dir, exist_ok=True)
-            #清空帧文件夹
-            for file in os.listdir(self.frame_dir):
-                if file.startswith("frame_"):
-                    os.remove(os.path.join(self.frame_dir, file))
-            print(self.frame_dir,self.grid_dir)
-            #清空网格文件夹
-            for file in os.listdir(self.grid_dir):
-                if file.startswith("grid_"):
-                    os.remove(os.path.join(self.grid_dir, file))
-            print(self.frame_dir,self.grid_dir)
+            # 仅当调用方显式复用外部目录时才清理旧文件；自有隔离目录天然为空
+            if not self._owns_frame_dir:
+                for file in os.listdir(self.frame_dir):
+                    if file.startswith("frame_"):
+                        os.remove(os.path.join(self.frame_dir, file))
+            if not self._owns_grid_dir:
+                for file in os.listdir(self.grid_dir):
+                    if file.startswith("grid_"):
+                        os.remove(os.path.join(self.grid_dir, file))
+
             self.extract_frames()
-            print("2#3",self.frame_dir,self.grid_dir)
             logger.info("开始拼接网格图...")
             image_paths = []
             groups = self.group_images()
             for idx, group in enumerate(groups, start=1):
-                if len(group) < self.grid_size[0] * self.grid_size[1]:
-                    logger.warning(f"⚠️ 跳过第 {idx} 组，图片不足 {self.grid_size[0] * self.grid_size[1]} 张")
+                if not group:
                     continue
                 out_path = self.concat_images(group, f"grid_{idx}")
                 image_paths.append(out_path)
@@ -250,5 +252,10 @@ class VideoReader:
         except Exception as e:
             logger.error(f"发生错误：{str(e)}")
             raise ValueError("视频处理失败")
+        finally:
+            if self._owns_frame_dir and os.path.isdir(self.frame_dir):
+                shutil.rmtree(self.frame_dir, ignore_errors=True)
+            if self._owns_grid_dir and os.path.isdir(self.grid_dir):
+                shutil.rmtree(self.grid_dir, ignore_errors=True)
 
 

@@ -2,6 +2,14 @@
 
 基于上游仓库 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5`（2026-08-25）维护。
 
+## `v2.4.7` (2026-12-13)
+
+### Bug Fixes
+- **彻底修复多视频并发抽帧互相清空临时目录崩溃 (`backend/app/utils/video_reader.py`)**：
+  - 原版所有并发任务共享全局 `output_frames/` 与 `grid_output/` 且启动时互相清空，导致同时提交多个视频时频繁抛出 `[Errno 2] No such file or directory: '...frame_xx_xx.jpg'`；
+  - 现为每个 `VideoReader` 实例分配独立隔离目录（`output_frames/<run_id>/` 与 `grid_output/<run_id>/`），允许多个任务真正同时并发抽帧，并在 `finally` 中自动清理各自临时目录。
+- **修复抽帧数不足拼图格数时整组丢弃 (`backend/app/utils/video_reader.py`)**：当场景检测采样得到的图片少于 `cols × rows` 时不再直接跳过整组，保留全部精华关键帧完成拼图并送入多模态模型。
+
 ## `v2.4.6` (2026-12-12)
 
 ### New Features

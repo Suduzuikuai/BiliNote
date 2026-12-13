@@ -3,28 +3,30 @@
     <p align="center">
   <img src="./doc/icon.svg" alt="BiliNote Banner" width="50" height="50"  />
 </p>
-<h1 align="center" > BiliNote v2.4.6（社区维护修复版）</h1>
+<h1 align="center" > BiliNote v2.4.7（社区维护修复版）</h1>
 </div>
 
-> **📌 Fork 维护说明（2026-12-12 更新）**
+> **📌 Fork 维护说明（2026-12-13 更新）**
 > 本仓库基于上游 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5` 维护，针对 Windows/macOS 桌面端实际使用中遇到的高频 Bug 与上游尚未合并的优质社区 PR 进行了全栈修复与增强，并由 GitHub Actions 自动构建完整桌面端安装包。详见 [CHANGELOG_FORK.md](./CHANGELOG_FORK.md)。
 >
-> **本次 `v2.4.6` 核心新增与修复（共 12 项）：**
-> 1. **🔥 Chrome 扩展 → 桌面端「生成历史」自动实时推送同步**：后端新增 `GET /api/list_tasks` 与任务元数据落盘，桌面端启动、切回前台及后台定时自动拉取同步浏览器扩展生成的笔记（含进行中状态跟踪与防已删复活机制）。
-> 2. **🔥 下载配置页新增「分平台独立代理 + 强制直连开关 + 多行 Cookie 输入框」**：每个平台（B 站 / YouTube / 抖音 / 快手）支持独立代理地址（置空默认跟随当前电脑/全局代理），并支持一键开启「强制直连（不走代理）」避免国内 B 站大视频绕道海外断流；Cookie 框升级为多行 `<textarea>`，完美保留 Netscape 格式换行符。
-> 3. **修复 Windows 后端日志面板中文乱码**：强制 `stdout`/`stderr` 使用 UTF-8 编码（`backend/main.py`）。
-> 4. **彻底根治 `ffprobe.exe (0xc0000017)` 崩溃**：`check_ffmpeg_exists()` 增加 `PATH` 去重，防止每 5 秒轮询撑爆 Windows 32 KB 环境变量上限（对应上游 Issue #468 / PR #477）。
-> 5. **修复 AI 问答向量索引必败（ChromaDB 漏打包）**：PyInstaller 打包补全 `chromadb`、`chromadb_rust_bindings`、`posthog` 依赖，并升级内嵌 `yt-dlp`。
-> 6. **打通 YouTube Cookie 认证 + 自动清理 `.part` 防 416**：`YoutubeDownloader` 接入 `CookieConfigManager`，同时兼容标准多行 Netscape、单行压扁 Netscape 与 `key=value;` Header 格式，下载前清理损坏 `.part`、结束后删除临时 Cookie 文件（对应上游 Issue #480）。
-> 7. **过滤 B 站 PCDN/MCDN 慢节点 + 抽帧优选 720p 正规机房流**：自动过滤极易 30 秒连接超时的 `*.mcdn.bilivideo.cn` 边缘节点，抽帧下载优先选用 `<=720p` 正规机房 MP4（画质满足 960×540 拼图且体积缩小 4～5 倍、下载提速显著）。
-> 8. **B 站有字幕时跳过音频下载**：合入上游 PR #460，识别到字幕后只拉元信息，不再重复下载整段音频。
-> 9. **必剪（BCut）ASR 自动重试**：合入上游 PR #447，遇到风控抖动（`139201` / `412` / `5xx` / 超时）自动指数退避重试。
-> 10. **视频抽帧升级为「场景检测 + 64-bit 感知哈希（dHash）去重」**：合入上游 PR #465（`ffmpeg scene > 0.3` 智能切点采样），并用 Pillow dHash（汉明距离 ≤ 5）取代原版脆弱的整帧字节 MD5 去重，解决讲师画中画微动导致去重失效的问题（对应上游 Issue #464）。
-> 11. **Groq 音频转写默认模型兜底**：`GROQ_TRANSCRIBER_MODEL` 未配置时默认回退 `whisper-large-v3-turbo`，不再报 `400 invalid_model`（对应上游 Issue #456）。
-> 12. **全自动桌面端 CI 构建**：修复 PyInstaller 与 `setuptools<81` 兼容问题，推送标签自动产出完整 Windows 安装包（`Setup.exe` / `.msi`）与 macOS `.dmg`。
+> **本次 `v2.4.7` 核心新增与修复（共 14 项）：**
+> 1. **🔥 彻底修复多任务并发抽帧互相删图崩溃**：`VideoReader` 改为按任务分配独立随机隔离目录（`output_frames/<run_id>/` 与 `grid_output/<run_id>/`），支持多条视频同时并发处理抽帧不撞车，结束后自动清理临时目录。
+> 2. **🔥 修复智能抽帧不足拼图格数时整组丢弃的问题**：当场景检测抽帧数量少于 `grid_size`（如不足 `2×2=4` 张）时不再整组跳过，自动补底保留全部关键帧送入大模型。
+> 3. **🔥 Chrome 扩展 → 桌面端「生成历史」自动实时推送同步**：后端新增 `GET /api/list_tasks` 与任务元数据落盘，桌面端启动、切回前台及后台定时自动拉取同步浏览器扩展生成的笔记（含进行中状态跟踪与防已删复活机制）。
+> 4. **🔥 下载配置页新增「分平台独立代理 + 强制直连开关 + 多行 Cookie 输入框」**：每个平台（B 站 / YouTube / 抖音 / 快手）支持独立代理地址（置空默认跟随当前电脑/全局代理），并支持一键开启「强制直连（不走代理）」避免国内 B 站大视频绕道海外断流；Cookie 框升级为多行 `<textarea>`，完美保留 Netscape 格式换行符。
+> 5. **修复 Windows 后端日志面板中文乱码**：强制 `stdout`/`stderr` 使用 UTF-8 编码（`backend/main.py`）。
+> 6. **彻底根治 `ffprobe.exe (0xc0000017)` 崩溃**：`check_ffmpeg_exists()` 增加 `PATH` 去重，防止每 5 秒轮询撑爆 Windows 32 KB 环境变量上限（对应上游 Issue #468 / PR #477）。
+> 7. **修复 AI 问答向量索引必败（ChromaDB 漏打包）**：PyInstaller 打包补全 `chromadb`、`chromadb_rust_bindings`、`posthog` 依赖，并升级内嵌 `yt-dlp`。
+> 8. **打通 YouTube Cookie 认证 + 自动清理 `.part` 防 416**：`YoutubeDownloader` 接入 `CookieConfigManager`，同时兼容标准多行 Netscape、单行压扁 Netscape 与 `key=value;` Header 格式，下载前清理损坏 `.part`、结束后删除临时 Cookie 文件（对应上游 Issue #480）。
+> 9. **过滤 B 站 PCDN/MCDN 慢节点 + 抽帧优选 720p 正规机房流**：自动过滤极易 30 秒连接超时的 `*.mcdn.bilivideo.cn` 边缘节点，抽帧下载优先选用 `<=720p` 正规机房 MP4（画质满足 960×540 拼图且体积缩小 4～5 倍、下载提速显著）。
+> 10. **B 站有字幕时跳过音频下载**：合入上游 PR #460，识别到字幕后只拉元信息，不再重复下载整段音频。
+> 11. **必剪（BCut）ASR 自动重试**：合入上游 PR #447，遇到风控抖动（`139201` / `412` / `5xx` / 超时）自动指数退避重试。
+> 12. **视频抽帧升级为「场景检测 + 64-bit 感知哈希（dHash）去重」**：合入上游 PR #465（`ffmpeg scene > 0.3` 智能切点采样），并用 Pillow dHash（汉明距离 ≤ 5）取代原版脆弱的整帧字节 MD5 去重，解决讲师画中画微动导致去重失效的问题（对应上游 Issue #464）。
+> 13. **Groq 音频转写默认模型兜底**：`GROQ_TRANSCRIBER_MODEL` 未配置时默认回退 `whisper-large-v3-turbo`，不再报 `400 invalid_model`（对应上游 Issue #456）。
+> 14. **全自动桌面端 CI 构建**：修复 PyInstaller 与 `setuptools<81` 兼容问题，推送标签自动产出完整 Windows 安装包（`Setup.exe` / `.msi`）与 macOS `.dmg`。
 >
 > **⬇️ 快速安装：**
-> 直接前往本仓库 [Releases](https://github.com/Suduzuikuai/BiliNote/releases) 下载最新 `v2.4.6` 完整桌面端安装包覆盖安装即可（保留原有笔记与配置）。
+> 直接前往本仓库 [Releases](https://github.com/Suduzuikuai/BiliNote/releases) 下载最新 `v2.4.7` 完整桌面端安装包覆盖安装即可（保留原有笔记与配置）。
 
 ---
 
