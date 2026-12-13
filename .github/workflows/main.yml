@@ -153,12 +153,42 @@ jobs:
           echo "=== All release artifacts ==="
           ls -lhR all-artifacts/
 
+      # 从 CHANGELOG_FORK.md 自动提取当前版本的中文更新日志作为 Release 正文
+      - name: Extract Chinese release notes
+        shell: bash
+        run: |
+          python3 - << 'PYEOF'
+          import os, re, pathlib
+          tag = os.environ.get("GITHUB_REF_NAME", "")
+          changelog = pathlib.Path("CHANGELOG_FORK.md")
+          section = ""
+          if changelog.exists():
+              text = changelog.read_text(encoding="utf-8")
+              pattern = rf"(## `{re.escape(tag)}`[\s\S]*?)(?=\n## `|\Z)"
+              m = re.search(pattern, text)
+              if m:
+                  section = m.group(1).strip()
+          if not section:
+              section = f"## `{tag}`\n\n基于上游 JefferyHcool/BiliNote v2.4.5 的社区维护修复版本，详见仓库 `CHANGELOG_FORK.md`。"
+          footer = (
+              "\n\n---\n"
+              "### ⬇️ 安装与升级说明\n"
+              "- **Windows 桌面端**：下载 `BiliNote_*_x64-setup.exe`（或 `.msi`）直接覆盖安装，保留原有笔记、数据库与配置。\n"
+              "- **macOS 桌面端**：下载 `BiliNote_*_aarch64.dmg` 拖入应用程序目录。\n"
+              "- **浏览器扩展**：下载 `bilinote-extension-*.zip` 解压后，在 Chrome/Edge 扩展管理页开启「开发者模式」→「加载已解压的扩展程序」安装（已安装旧版直接覆盖目录并点刷新即可）。\n"
+              "- **完整历史更新记录**：详见 [CHANGELOG_FORK.md](https://github.com/Suduzuikuai/BiliNote/blob/master/CHANGELOG_FORK.md)。\n"
+          )
+          pathlib.Path("release_notes.md").write_text(section + footer, encoding="utf-8")
+          print(pathlib.Path("release_notes.md").read_text(encoding="utf-8"))
+          PYEOF
+
       # 创建 Release 并上传产物
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: BiliNote ${{ github.ref_name }}
+          name: BiliNote ${{ github.ref_name }}（社区维护修复版）
           draft: false
           prerelease: false
+          body_path: release_notes.md
           generate_release_notes: true
           files: all-artifacts/*
