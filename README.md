@@ -3,14 +3,15 @@
     <p align="center">
   <img src="./doc/icon.svg" alt="BiliNote Banner" width="50" height="50"  />
 </p>
-<h1 align="center" > BiliNote v2.4.9（社区维护修复版）</h1>
+<h1 align="center" > BiliNote v2.4.10（社区维护修复版）</h1>
 </div>
 
-> **📌 Fork 维护说明（2026-12-13 更新）**
+> **📌 Fork 维护说明（2026-12-14 更新）**
 > 本仓库基于上游 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5` 维护，针对 Windows/macOS 桌面端实际使用中遇到的高频 Bug 与上游尚未合并的优质社区 PR 进行了全栈修复与增强，并由 GitHub Actions 自动构建完整桌面端安装包。详见 [CHANGELOG_FORK.md](./CHANGELOG_FORK.md)。
 >
-> **本次 `v2.4.9` 核心新增与修复（共 17 项）：**
-> 1. **🔥 浏览器扩展内嵌「自动定时同步多平台最新 Cookie」**：支持每 30 分钟定时（可调）、浏览器启动及任务发起前自动把 B 站 / YouTube 等最新登录态同步给本地后端（YouTube 自动导出标准 Netscape 格式、哈希去重、不覆盖独立代理），彻底告别令牌轮换过期风控。
+> **本次 `v2.4.10` 核心新增与修复（共 19 项）：**
+> 1. **🔥 YouTube 稳定性全面强化（Node.js `js_runtimes` + 本地 MP4 直抽音轨免二次请求）**：`yt-dlp` 自动调用本机 `deno`/`node` 解签名消灭 `Requested format is not available`；已下好的 MP4 直接本地 `ffmpeg` 无损抽音轨，不再二次请求 YouTube 触发风控。
+> 2. **🔥 浏览器扩展内嵌「自动定时 + 令牌轮换即时防抖同步多平台 Cookie」**：支持 `cookies.onChanged` 监听（令牌一变 15 秒后自动推送）、每 30 分钟定时（可调）、浏览器启动及任务发起前自动同步 B 站 / YouTube 最新登录态（YouTube 自动导出标准 Netscape 格式、哈希去重、不覆盖独立代理）。
 > 2. **🔥 同视频多文风共享缓存 + 细粒度视频锁**：对同一视频连续或同时跑多种文风（详细/教程/商业等）时，只下载、转写、抽帧一次，其余任务自动复用共享缓存并发调大模型出稿，不再重复下载卡死；不同视频之间依然完全并发。
 > 2. **🔥 核显硬件解码（`d3d11va`）+ 关键帧场景检测（实测提速 ~200x）+ YouTube 优选 `<=720p H.264`**：Windows 自动调用 AMD/Intel/NVIDIA 核显硬解（失败自动回退软解），场景检测开启 `-skip_frame nokey` + `scale=320:-2`，21 分钟 4K 视频检测从 10+ 分钟降至 ~5 秒；YouTube 抽帧不再盲目下载 4K AV1 巨无霸。
 > 3. **🔥 彻底修复多任务并发抽帧互相删图崩溃**：`VideoReader` 改为按任务分配独立随机隔离目录（`output_frames/<run_id>/` 与 `grid_output/<run_id>/`），支持多条视频同时并发处理抽帧不撞车，结束后自动清理临时目录。

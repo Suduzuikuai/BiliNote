@@ -206,6 +206,56 @@ onMessage<{ force?: boolean }, 'bilinote-sync-cookies-now'>('bilinote-sync-cooki
   return runAutoCookieSync(data?.force ?? true)
 })
 
+// 监听浏览器关键登录 Cookie 轮换变化（15 秒防抖），令牌刚刷新就静默同步给本地后端
+const KEY_COOKIE_NAMES = new Set([
+  'SID', 'HSID', 'SSID', 'APISID', 'SAPISID', 'LOGIN_INFO', 'SIDCC',
+  '__Secure-1PSID', '__Secure-3PSID', '__Secure-1PSIDTS', '__Secure-3PSIDTS',
+  '__Secure-1PSIDCC', '__Secure-3PSIDCC', 'SESSDATA', 'bili_jct', 'DedeUserID',
+])
+const cookieDebounceTimers = new Map<CookiePlatform, ReturnType<typeof setTimeout>>()
+
+function detectCookiePlatformByDomain(domain: string): CookiePlatform | null {
+  const d = domain.toLowerCase()
+  if (d.endsWith('youtube.com'))
+    return 'youtube'
+  if (d.endsWith('bilibili.com'))
+    return 'bilibili'
+  if (d.endsWith('douyin.com'))
+    return 'douyin'
+  if (d.endsWith('kuaishou.com'))
+    return 'kuaishou'
+  return null
+}
+
+browser.cookies?.onChanged.addListener((changeInfo) => {
+  if (changeInfo.removed)
+    return
+  const platform = detectCookiePlatformByDomain(changeInfo.cookie.domain || '')
+  if (!platform || !KEY_COOKIE_NAMES.has(changeInfo.cookie.name))
+    return
+  const prevTimer = cookieDebounceTimers.get(platform)
+  if (prevTimer)
+    clearTimeout(prevTimer)
+  cookieDebounceTimers.set(platform, setTimeout(async () => {
+    cookieDebounceTimers.delete(platform)
+    try {
+      const settings = await readSettings()
+      if (settings.autoSyncCookies === false)
+        return
+      const enabled = (settings.autoSyncPlatforms && settings.autoSyncPlatforms.length > 0
+        ? settings.autoSyncPlatforms
+        : ['bilibili', 'youtube']) as CookiePlatform[]
+      if (!enabled.includes(platform))
+        return
+      const backend = settings.backendUrl.replace(/\/$/, '')
+      await syncPlatformCookieDirect(platform, backend, { force: false })
+    }
+    catch (e) {
+      console.warn(`Cookie 变化防抖同步 ${platform} 失败：`, e)
+    }
+  }, 15_000))
+})
+
 // ---------- 安装时事件 ----------
 
 browser.runtime.onInstalled.addListener(() => {

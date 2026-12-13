@@ -1,5 +1,8 @@
+import json
 import os
 import re
+import shutil
+import subprocess
 import logging
 import tempfile
 from abc import ABC
@@ -81,10 +84,60 @@ def _write_youtube_cookie_file() -> Optional[str]:
     return tmp.name
 
 
+def _apply_js_runtime(ydl_opts: dict) -> dict:
+    """为 yt-dlp 自动配置可用的 JS Runtime（优先 deno，其次本机 Node.js），解决 YouTube 签名/格式缺失警告。"""
+    runtimes: dict = {}
+    deno_path = shutil.which("deno")
+    if deno_path:
+        runtimes["deno"] = {"path": deno_path}
+
+    node_path = shutil.which("node")
+    if not node_path:
+        for cand in (
+            r"C:\nvm4w\nodejs\node.exe",
+            r"C:\Program Files\nodejs\node.exe",
+            r"C:\Program Files (x86)\nodejs\node.exe",
+        ):
+            if os.path.isfile(cand):
+                node_path = cand
+                break
+    if node_path:
+        runtimes["node"] = {"path": node_path}
+
+    if runtimes:
+        ydl_opts["js_runtimes"] = runtimes
+        logger.info("yt-dlp YouTube 启用 JS Runtime: %s", list(runtimes.keys()))
+    return ydl_opts
+
+
+def _extract_audio_from_local_mp4(mp4_path: str, audio_out_path: str) -> bool:
+    """从已下载的本地 MP4 直接无损抽取音轨（失败回退 AAC 重编码），避免二次请求 YouTube 触发风控。"""
+    cmds = [
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", mp4_path, "-vn", "-c:a", "copy", audio_out_path],
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", mp4_path, "-vn", "-c:a", "aac", "-b:a", "96k", audio_out_path],
+    ]
+    for cmd in cmds:
+        try:
+            subprocess.run(cmd, check=True, timeout=180)
+            if os.path.exists(audio_out_path) and os.path.getsize(audio_out_path) > 0:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _probe_duration_seconds(media_path: str) -> float:
+    try:
+        import ffmpeg
+        return float(ffmpeg.probe(media_path)["format"]["duration"])
+    except Exception:
+        return 0.0
+
+
 class YoutubeDownloader(Downloader, ABC):
     def __init__(self):
-
         super().__init__()
+        self._video_info_cache: dict[str, dict] = {}
 
     def download(
         self,
@@ -99,6 +152,36 @@ class YoutubeDownloader(Downloader, ABC):
         if not output_dir:
             output_dir = self.cache_data
         os.makedirs(output_dir, exist_ok=True)
+
+        # 若本任务刚刚由 download_video() 下载了带音轨的本地 MP4，直接本地抽音轨，不再二次请求 YouTube
+        vid = extract_video_id(video_url, "youtube")
+        if vid and not skip_download:
+            local_mp4 = os.path.join(output_dir, f"{vid}.mp4")
+            local_m4a = os.path.join(output_dir, f"{vid}.m4a")
+            meta_file = os.path.join(output_dir, f"{vid}.ytmeta.json")
+            if os.path.exists(local_mp4):
+                info = self._video_info_cache.get(vid)
+                if not info and os.path.exists(meta_file):
+                    try:
+                        with open(meta_file, "r", encoding="utf-8") as mf:
+                            info = json.load(mf)
+                    except Exception:
+                        info = None
+                audio_ready = os.path.exists(local_m4a) and os.path.getsize(local_m4a) > 0
+                if not audio_ready:
+                    audio_ready = _extract_audio_from_local_mp4(local_mp4, local_m4a)
+                if audio_ready:
+                    logger.info("已从本地 MP4 直接抽取 YouTube 音轨 (%s)，跳过二次网络请求", local_m4a)
+                    return AudioDownloadResult(
+                        file_path=local_m4a,
+                        title=(info or {}).get("title") or vid,
+                        duration=(info or {}).get("duration") or _probe_duration_seconds(local_mp4),
+                        cover_url=(info or {}).get("thumbnail") or "",
+                        platform="youtube",
+                        video_id=vid,
+                        raw_info={"tags": (info or {}).get("tags")},
+                        video_path=local_mp4,
+                    )
 
         output_path = os.path.join(output_dir, "%(id)s.%(ext)s")
 
@@ -118,9 +201,9 @@ class YoutubeDownloader(Downloader, ABC):
             ydl_opts['ignore_no_formats_error'] = True
 
         _apply_proxy(ydl_opts)
+        _apply_js_runtime(ydl_opts)
         # 清理同 video_id 的损坏 .part 残留，避免 yt-dlp 续传触发 HTTP 416
         try:
-            vid = extract_video_id(video_url, "youtube")
             if vid:
                 for fname in os.listdir(output_dir):
                     if fname.startswith(vid) and fname.endswith(".part"):
@@ -192,6 +275,7 @@ class YoutubeDownloader(Downloader, ABC):
         }
 
         _apply_proxy(ydl_opts)
+        _apply_js_runtime(ydl_opts)
         # 清理同 video_id 的损坏 .part 残留，避免 yt-dlp 续传触发 HTTP 416
         try:
             vid = extract_video_id(video_url, "youtube")
@@ -210,6 +294,20 @@ class YoutubeDownloader(Downloader, ABC):
                 info = ydl.extract_info(video_url, download=True)
                 video_id = info.get("id")
                 video_path = os.path.join(output_dir, f"{video_id}.mp4")
+                meta_snapshot = {
+                    "id": video_id,
+                    "title": info.get("title"),
+                    "duration": info.get("duration", 0),
+                    "thumbnail": info.get("thumbnail"),
+                    "tags": info.get("tags"),
+                }
+                self._video_info_cache[video_id] = meta_snapshot
+                try:
+                    meta_file = os.path.join(output_dir, f"{video_id}.ytmeta.json")
+                    with open(meta_file, "w", encoding="utf-8") as mf:
+                        json.dump(meta_snapshot, mf, ensure_ascii=False)
+                except OSError:
+                    pass
         finally:
             if cookiefile and os.path.exists(cookiefile):
                 try:

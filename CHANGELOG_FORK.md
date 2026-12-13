@@ -2,6 +2,13 @@
 
 基于上游仓库 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5`（2026-08-25）维护。
 
+## `v2.4.10` (2026-12-14)
+
+### YouTube Stability & Instant Cookie Sync
+- **`yt-dlp` 自动启用本机 JS Runtime (`backend/app/downloaders/youtube_downloader.py`)**：自动探测本机 `deno` / `node` 注入 `ydl_opts['js_runtimes']`，解决新版 `yt-dlp` 缺少 JS 运行时导致的 `Requested format is not available` 报错。
+- **YouTube 已下 MP4 本地直抽音轨，砍掉二次网络请求 (`backend/app/downloaders/youtube_downloader.py`)**：`download_video()` 落盘元信息 `.ytmeta.json`，随后 `download()` 直接通过本地 `ffmpeg` 0.3 秒无损抽出 `.m4a`，不再重复请求 YouTube 接口触发风控。
+- **浏览器 Cookie 轮换即时防抖同步 (`BillNote_extension/src/background/main.ts`)**：新增 `cookies.onChanged` 监听（15 秒防抖），当 Google/B 站轮换 `PSIDTS`/`SIDCC`/`SESSDATA` 等关键登录令牌时立刻自动静默同步给本地后端，桌面端也始终持有最新 Cookie。
+
 ## `v2.4.9` (2026-12-13)
 
 ### Extension Auto Cookie Sync
