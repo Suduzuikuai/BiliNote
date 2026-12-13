@@ -178,7 +178,13 @@ class YoutubeDownloader(Downloader, ABC):
 
         ydl_opts = {
             **YDL_RETRY_OPTS,
-            'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]',
+            # 抽帧拼图尺寸为 960x540，优先下载 <=720p H.264 避免下载数百 MB 的 4K AV1 导致拉流和解码极慢
+            'format': (
+                'bestvideo[height<=720][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/'
+                'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/'
+                'best[height<=720][ext=mp4]/'
+                'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]'
+            ),
             'outtmpl': output_path,
             'noplaylist': True,
             'quiet': False,

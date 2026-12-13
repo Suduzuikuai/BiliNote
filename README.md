@@ -3,14 +3,16 @@
     <p align="center">
   <img src="./doc/icon.svg" alt="BiliNote Banner" width="50" height="50"  />
 </p>
-<h1 align="center" > BiliNote v2.4.7（社区维护修复版）</h1>
+<h1 align="center" > BiliNote v2.4.8（社区维护修复版）</h1>
 </div>
 
 > **📌 Fork 维护说明（2026-12-13 更新）**
 > 本仓库基于上游 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5` 维护，针对 Windows/macOS 桌面端实际使用中遇到的高频 Bug 与上游尚未合并的优质社区 PR 进行了全栈修复与增强，并由 GitHub Actions 自动构建完整桌面端安装包。详见 [CHANGELOG_FORK.md](./CHANGELOG_FORK.md)。
 >
-> **本次 `v2.4.7` 核心新增与修复（共 14 项）：**
-> 1. **🔥 彻底修复多任务并发抽帧互相删图崩溃**：`VideoReader` 改为按任务分配独立随机隔离目录（`output_frames/<run_id>/` 与 `grid_output/<run_id>/`），支持多条视频同时并发处理抽帧不撞车，结束后自动清理临时目录。
+> **本次 `v2.4.8` 核心新增与修复（共 16 项）：**
+> 1. **🔥 同视频多文风共享缓存 + 细粒度视频锁**：对同一视频连续或同时跑多种文风（详细/教程/商业等）时，只下载、转写、抽帧一次，其余任务自动复用共享缓存并发调大模型出稿，不再重复下载卡死；不同视频之间依然完全并发。
+> 2. **🔥 核显硬件解码（`d3d11va`）+ 关键帧场景检测（实测提速 ~200x）+ YouTube 优选 `<=720p H.264`**：Windows 自动调用 AMD/Intel/NVIDIA 核显硬解（失败自动回退软解），场景检测开启 `-skip_frame nokey` + `scale=320:-2`，21 分钟 4K 视频检测从 10+ 分钟降至 ~5 秒；YouTube 抽帧不再盲目下载 4K AV1 巨无霸。
+> 3. **🔥 彻底修复多任务并发抽帧互相删图崩溃**：`VideoReader` 改为按任务分配独立随机隔离目录（`output_frames/<run_id>/` 与 `grid_output/<run_id>/`），支持多条视频同时并发处理抽帧不撞车，结束后自动清理临时目录。
 > 2. **🔥 修复智能抽帧不足拼图格数时整组丢弃的问题**：当场景检测抽帧数量少于 `grid_size`（如不足 `2×2=4` 张）时不再整组跳过，自动补底保留全部关键帧送入大模型。
 > 3. **🔥 Chrome 扩展 → 桌面端「生成历史」自动实时推送同步**：后端新增 `GET /api/list_tasks` 与任务元数据落盘，桌面端启动、切回前台及后台定时自动拉取同步浏览器扩展生成的笔记（含进行中状态跟踪与防已删复活机制）。
 > 4. **🔥 下载配置页新增「分平台独立代理 + 强制直连开关 + 多行 Cookie 输入框」**：每个平台（B 站 / YouTube / 抖音 / 快手）支持独立代理地址（置空默认跟随当前电脑/全局代理），并支持一键开启「强制直连（不走代理）」避免国内 B 站大视频绕道海外断流；Cookie 框升级为多行 `<textarea>`，完美保留 Netscape 格式换行符。

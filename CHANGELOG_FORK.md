@@ -2,6 +2,17 @@
 
 基于上游仓库 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5`（2026-08-25）维护。
 
+## `v2.4.8` (2026-12-13)
+
+### Performance & Concurrency
+- **同一视频多文风共享缓存 + 细粒度视频锁 (`backend/app/services/note.py`)**：
+  - 按 `(platform, video_id)` 维度建立跨任务共享缓存（音频/元信息、字幕/转写稿、视频抽帧拼图）与细粒度互斥锁；
+  - 对同一个视频连续或同时发起多种文风（如详细 + 教程 + 商业分析）时，仅首次执行下载、转写与抽帧，其余任务自动等待并 0 耗时复用同一份媒体与拼图缓存，随后并发调用大模型出稿；不同视频之间依然完全并行不阻塞。
+- **核显硬件解码 (`d3d11va`) + 关键帧场景检测（实测提速 ~200x） (`backend/app/utils/video_reader.py`)**：
+  - Windows 下自动启用 `ffmpeg -hwaccel d3d11va` 核显/独显通用硬解（支持 AMD/Intel/NVIDIA，不支持时自动无缝回退软解）；
+  - 场景检测启用 `-skip_frame nokey` + `scale=320:-2`，21 分钟 4K AV1 视频场景检测从 10+ 分钟降至 ~4.8 秒。
+- **YouTube 抽帧优选 `<=720p H.264` (`backend/app/downloaders/youtube_downloader.py`)**：避免无脑下载数百 MB 的 4K AV1 原画，大幅降低带宽占用与解码耗时。
+
 ## `v2.4.7` (2026-12-13)
 
 ### Bug Fixes

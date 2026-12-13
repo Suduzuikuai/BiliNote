@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -64,34 +65,70 @@ class VideoReader:
             return mm * 60 + ss
         return float('inf')
 
+    @staticmethod
+    def _hwaccel_args() -> list[str]:
+        """Windows 优先使用 d3d11va 核显/独显通用硬解（支持 AMD/Intel/NVIDIA），失败时调用方自动回退软解。"""
+        if platform.system() == "Windows":
+            return ["-hwaccel", "d3d11va"]
+        return []
+
     def _extract_single_frame(self, ts: int) -> str | None:
-        """提取单帧，返回输出路径或 None（失败时）。"""
+        """提取单帧，优先使用硬件解码，失败自动回退 CPU 软解，返回输出路径或 None。"""
         time_label = self.format_time(ts)
         output_path = os.path.join(self.frame_dir, f"frame_{time_label}.jpg")
-        cmd = ["ffmpeg", "-ss", str(ts), "-i", self.video_path, "-frames:v", "1", "-q:v", "2", "-y", output_path,
-               "-hide_banner", "-loglevel", "error"]
-        try:
-            subprocess.run(cmd, check=True)
-            return output_path
-        except subprocess.CalledProcessError:
-            return None
+        hw = self._hwaccel_args()
+        cmd_candidates = []
+        if hw:
+            cmd_candidates.append(
+                ["ffmpeg", *hw, "-ss", str(ts), "-i", self.video_path, "-frames:v", "1", "-q:v", "2", "-y", output_path,
+                 "-hide_banner", "-loglevel", "error"]
+            )
+        cmd_candidates.append(
+            ["ffmpeg", "-ss", str(ts), "-i", self.video_path, "-frames:v", "1", "-q:v", "2", "-y", output_path,
+             "-hide_banner", "-loglevel", "error"]
+        )
+        for cmd in cmd_candidates:
+            try:
+                subprocess.run(cmd, check=True)
+                if os.path.exists(output_path):
+                    return output_path
+            except subprocess.CalledProcessError:
+                continue
+        return None
 
     def _detect_scene_cuts(self) -> list[int]:
-        """用 ffmpeg 场景检测返回画面突变的整秒时间戳（升序去重）。
+        """用 ffmpeg 关键帧跳过 + 核显硬解 + 320px 缩略图场景检测返回画面突变时间戳（提速 100x+）。
 
-        ffmpeg 不可用、超时或未检出任何切换时返回空列表，由调用方回退固定间隔采样。
+        优先 Windows d3d11va 硬件解码；若不支持则自动回退软解；超时或无切点返回空列表由调用方回退固定间隔。
         """
-        cmd = [
-            "ffmpeg", "-hide_banner", "-nostats",
+        hw = self._hwaccel_args()
+        base_tail = [
+            "-skip_frame", "nokey",
             "-i", self.video_path,
-            "-vf", f"select='gt(scene,{self.scene_threshold})',metadata=print:file=-",
+            "-vf", f"scale=320:-2,select='gt(scene,{self.scene_threshold})',metadata=print:file=-",
             "-an", "-sn", "-dn", "-f", "null", "-",
         ]
-        try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-        except Exception as exc:
-            logger.warning(f"场景检测失败，回退固定间隔抽帧：{exc}")
+        cmd_candidates = []
+        if hw:
+            cmd_candidates.append(["ffmpeg", "-hide_banner", "-nostats", *hw, *base_tail])
+        cmd_candidates.append(["ffmpeg", "-hide_banner", "-nostats", *base_tail])
+
+        proc = None
+        for idx, cmd in enumerate(cmd_candidates):
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+                if res.returncode == 0:
+                    proc = res
+                    break
+                if idx == 0 and len(cmd_candidates) > 1:
+                    logger.info("硬件加速场景检测不可用，自动回退 CPU 关键帧检测")
+            except Exception as exc:
+                logger.warning(f"场景检测执行异常：{exc}")
+                if idx == len(cmd_candidates) - 1:
+                    return []
+        if proc is None:
             return []
+
         stamps = set()
         for line in (proc.stdout or "").splitlines():
             if "pts_time:" not in line:

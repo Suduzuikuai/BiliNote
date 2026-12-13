@@ -1,6 +1,8 @@
+import hashlib
 import json
 import logging
 import os
+import threading
 from dataclasses import asdict
 from pathlib import Path
 from typing import List, Optional, Tuple, Union, Any
@@ -34,8 +36,44 @@ from app.transcriber.transcriber_provider import get_transcriber, _transcribers
 from app.utils.note_helper import replace_content_markers, prepend_source_link
 from app.utils.screenshot_marker import extract_screenshot_timestamps
 from app.utils.status_code import StatusCode
+from app.utils.url_parser import extract_video_id
 from app.utils.video_helper import generate_screenshot
 from app.utils.video_reader import VideoReader
+
+# 按 (platform, video_id) 维度的细粒度互斥锁：
+# - 不同视频完全并发执行，互不阻塞；
+# - 同一视频同时提交多种文风时，仅首个任务执行下载/抽帧/转写并写入共享缓存，
+#   其余任务等待其完成后直接复用缓存并发调用大模型，彻底避免重复下载与卡顿。
+_VIDEO_LOCKS_GUARD = threading.Lock()
+_VIDEO_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _get_video_lock(cache_key: str) -> threading.Lock:
+    with _VIDEO_LOCKS_GUARD:
+        lock = _VIDEO_LOCKS.get(cache_key)
+        if lock is None:
+            lock = threading.Lock()
+            _VIDEO_LOCKS[cache_key] = lock
+        return lock
+
+
+def _make_video_cache_key(platform: str, video_url: str) -> str:
+    try:
+        vid = extract_video_id(str(video_url), platform)
+    except Exception:
+        vid = None
+    if vid:
+        safe_vid = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(vid))
+        return f"{platform}_{safe_vid}"
+    url_hash = hashlib.md5(str(video_url).encode("utf-8")).hexdigest()[:16]
+    return f"{platform}_{url_hash}"
+
+
+def _get_shared_cache_dir() -> Path:
+    from app.utils.path_helper import get_data_dir
+    d = Path(get_data_dir()) / "shared_cache"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 # ------------------ 环境变量与全局配置 ------------------
 
@@ -172,32 +210,76 @@ class NoteGenerator:
             # 2. 下载音频/视频
             # 有字幕时只提取元信息，不下载音视频文件（除非需要截图/视频理解）
             has_transcript = transcript is not None
-            need_full_download = not has_transcript or screenshot or video_understanding
-            audio_meta = self._download_media(
-                downloader=downloader,
-                video_url=video_url,
-                quality=quality,
-                audio_cache_file=audio_cache_file,
-                status_phase=TaskStatus.DOWNLOADING,
-                platform=platform,
-                output_path=output_path,
-                screenshot=screenshot,
-                video_understanding=video_understanding,
-                video_interval=video_interval,
-                grid_size=grid_size,
-                skip_download=not need_full_download,
-            )
+            # 2. 按 (platform, video_id) 加细粒度锁下载媒体/抽帧/转写，并读写跨任务共享缓存：
+            #    不同视频完全并行；同一视频同时生成多种文风只下载/抽帧/转写一次，随后并行调用大模型。
+            video_cache_key = _make_video_cache_key(platform, str(video_url))
+            shared_dir = _get_shared_cache_dir()
+            shared_transcript_file = shared_dir / f"{video_cache_key}_transcript.json"
 
-            # 3. 如果前面没拿到字幕，走转写流程
-            if transcript is None:
-                transcript = self._get_transcript(
+            with _get_video_lock(video_cache_key):
+                # 2a. 优先检查跨任务共享转写/字幕缓存，命中则直接复用（避免同视频多文风重复转写）
+                if transcript is None and shared_transcript_file.exists():
+                    try:
+                        tdata = json.loads(shared_transcript_file.read_text(encoding="utf-8"))
+                        segs = [TranscriptSegment(**seg) for seg in tdata.get("segments", [])]
+                        if segs:
+                            transcript = TranscriptResult(
+                                language=tdata.get("language"),
+                                full_text=tdata.get("full_text", ""),
+                                segments=segs,
+                            )
+                            has_transcript = True
+                            transcript_cache_file.write_text(
+                                shared_transcript_file.read_text(encoding="utf-8"),
+                                encoding="utf-8",
+                            )
+                            logger.info(f"命中同视频共享字幕/转写缓存 ({shared_transcript_file})，跳过重复转写")
+                    except Exception as e:
+                        logger.warning(f"读取共享转写缓存失败，将重新获取: {e}")
+
+                need_full_download = not has_transcript or screenshot or video_understanding
+                audio_meta = self._download_media(
                     downloader=downloader,
                     video_url=video_url,
-                    audio_file=audio_meta.file_path,
-                    transcript_cache_file=transcript_cache_file,
-                    status_phase=TaskStatus.TRANSCRIBING,
-                    task_id=task_id,
+                    quality=quality,
+                    audio_cache_file=audio_cache_file,
+                    status_phase=TaskStatus.DOWNLOADING,
+                    platform=platform,
+                    output_path=output_path,
+                    screenshot=screenshot,
+                    video_understanding=video_understanding,
+                    video_interval=video_interval,
+                    grid_size=grid_size,
+                    skip_download=not need_full_download,
+                    video_cache_key=video_cache_key,
                 )
+
+                # 2b. 如果前面没拿到字幕/共享缓存，走转写流程并同步写入共享缓存
+                if transcript is None:
+                    transcript = self._get_transcript(
+                        downloader=downloader,
+                        video_url=video_url,
+                        audio_file=audio_meta.file_path,
+                        transcript_cache_file=transcript_cache_file,
+                        status_phase=TaskStatus.TRANSCRIBING,
+                        task_id=task_id,
+                    )
+                    if transcript and transcript.segments:
+                        try:
+                            shared_transcript_file.write_text(
+                                json.dumps(asdict(transcript), ensure_ascii=False, indent=2),
+                                encoding="utf-8",
+                            )
+                        except Exception as e:
+                            logger.warning(f"写入共享转写缓存失败: {e}")
+                elif not shared_transcript_file.exists() and transcript.segments:
+                    try:
+                        shared_transcript_file.write_text(
+                            json.dumps(asdict(transcript), ensure_ascii=False, indent=2),
+                            encoding="utf-8",
+                        )
+                    except Exception:
+                        pass
 
             # 3. GPT 总结
             markdown = self._summarize_text(
@@ -374,6 +456,7 @@ class NoteGenerator:
         video_interval: int,
         grid_size: List[int],
         skip_download: bool = False,
+        video_cache_key: Optional[str] = None,
     ) -> AudioDownloadResult | None:
         """
         1. 检查音频缓存；若不存在，则根据需要下载音频或视频（若需截图/可视化）。
@@ -431,28 +514,83 @@ class NoteGenerator:
             grid_size = [2, 2]
 
         frame_interval = video_interval if video_interval and video_interval > 0 else 6
+        shared_dir = _get_shared_cache_dir() if video_cache_key else None
+        shared_audio_file = (shared_dir / f"{video_cache_key}_audio.json") if shared_dir else None
+
         if need_video:
             try:
-                logger.info("开始下载视频")
-                video_path_str = downloader.download_video(video_url)
-                self.video_path = Path(video_path_str)
-                logger.info(f"视频下载完成：{self.video_path}")
+                grid_tag = f"{grid_size[0]}x{grid_size[1]}" if grid_size else "nogrid"
+                shared_grid_file = (
+                    shared_dir / f"{video_cache_key}_grids_{grid_tag}_i{frame_interval}.json"
+                    if shared_dir else None
+                )
+                reused_grids = False
+                if shared_grid_file and shared_grid_file.exists():
+                    try:
+                        gdata = json.loads(shared_grid_file.read_text(encoding="utf-8"))
+                        cached_vpath = gdata.get("video_path")
+                        cached_urls = gdata.get("video_img_urls")
+                        if cached_vpath and os.path.exists(cached_vpath) and isinstance(cached_urls, list):
+                            self.video_path = Path(cached_vpath)
+                            self.video_img_urls = cached_urls
+                            reused_grids = True
+                            logger.info(
+                                f"命中同视频共享抽帧缓存 ({shared_grid_file})，"
+                                f"直接复用 {len(cached_urls)} 组拼图（跳过重复下载与抽帧）"
+                            )
+                    except Exception as e:
+                        logger.warning(f"读取共享抽帧缓存失败，将重新抽帧：{e}")
 
-                if grid_size:
-                    self.video_img_urls = VideoReader(
-                        video_path=str(self.video_path),
-                        grid_size=tuple(grid_size),
-                        frame_interval=frame_interval,
-                        unit_width=960,
-                        unit_height=540,
-                        save_quality=80,
-                    ).run()
-                else:
-                    logger.info("未指定 grid_size，跳过缩略图生成")
+                if not reused_grids:
+                    logger.info("开始下载视频")
+                    video_path_str = downloader.download_video(video_url)
+                    self.video_path = Path(video_path_str)
+                    logger.info(f"视频下载完成：{self.video_path}")
+
+                    if grid_size:
+                        self.video_img_urls = VideoReader(
+                            video_path=str(self.video_path),
+                            grid_size=tuple(grid_size),
+                            frame_interval=frame_interval,
+                            unit_width=960,
+                            unit_height=540,
+                            save_quality=80,
+                        ).run()
+                        if shared_grid_file:
+                            try:
+                                shared_grid_file.write_text(
+                                    json.dumps(
+                                        {
+                                            "video_path": str(self.video_path),
+                                            "video_img_urls": self.video_img_urls,
+                                        },
+                                        ensure_ascii=False,
+                                    ),
+                                    encoding="utf-8",
+                                )
+                            except Exception as e:
+                                logger.warning(f"写入共享抽帧缓存失败：{e}")
+                    else:
+                        logger.info("未指定 grid_size，跳过缩略图生成")
             except Exception as exc:
                 logger.error(f"视频下载失败：{exc}")
                 self._handle_exception(task_id, exc)
                 raise
+
+        # 检查同视频共享音频/元信息缓存，避免重复下载音频
+        if shared_audio_file and shared_audio_file.exists():
+            try:
+                adata = json.loads(shared_audio_file.read_text(encoding="utf-8"))
+                cached_audio = AudioDownloadResult(**adata)
+                if not cached_audio.file_path or os.path.exists(cached_audio.file_path):
+                    audio_cache_file.write_text(
+                        json.dumps(asdict(cached_audio), ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    logger.info(f"命中同视频共享音频缓存 ({shared_audio_file})，跳过重复下载")
+                    return cached_audio
+            except Exception as e:
+                logger.warning(f"读取共享音频缓存失败，将重新下载：{e}")
 
         # 下载音频
         try:
@@ -463,7 +601,13 @@ class NoteGenerator:
                 output_dir=output_path,
                 need_video=need_video,
             )
-            audio_cache_file.write_text(json.dumps(asdict(audio), ensure_ascii=False, indent=2), encoding="utf-8")
+            audio_json = json.dumps(asdict(audio), ensure_ascii=False, indent=2)
+            audio_cache_file.write_text(audio_json, encoding="utf-8")
+            if shared_audio_file:
+                try:
+                    shared_audio_file.write_text(audio_json, encoding="utf-8")
+                except Exception as e:
+                    logger.warning(f"写入共享音频缓存失败：{e}")
             logger.info(f"音频下载并缓存成功 ({audio_cache_file})")
             return audio
         except Exception as exc:
