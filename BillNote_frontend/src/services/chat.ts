@@ -36,7 +36,7 @@ export const askQuestion = async (data: {
   provider_id: string
   model_name: string
 }): Promise<AskResponse> => {
-  return await request.post('/chat/ask', data, { timeout: 60000 })
+  return await request.post('/chat/ask', data, { timeout: 180000 })
 }
 
 export const getChatStatus = async (taskId: string): Promise<ChatStatusResponse> => {

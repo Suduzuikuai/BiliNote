@@ -2,6 +2,16 @@
 
 基于上游仓库 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5`（2026-08-25）维护。
 
+## `v2.4.11` (2026-12-16)
+
+### AI Q&A & YouTube Stability Fixes
+- **彻底修复 AI 问答在 Gemini 等模型下偶发静默空回复 (`backend/app/services/chat_service.py`)**：
+  - 原逻辑在工具调用超过 3 轮后仅省略 `tools` 参数做最后一次请求，Gemini 的 OpenAI 兼容接口此时仍会返回 `finish_reason="tool_calls"` 与 `content=null`，导致后端返回空串且界面不报错；
+  - 现改为收尾阶段显式传入 `tools=TOOLS, tool_choice="none"` 并附带停止调工具的指令（不兼容该参数的第三方中转自动回退），若最终正文仍为空则明确报错提示；同时将工具调用上限从 3 轮提高至 5 轮。
+- **放宽转录查询单次截断上限 (`backend/app/services/chat_tools.py`)**：`lookup_transcript` 单次返回句数上限从 50 句提升至 150 句，显著减少长视频问答时模型反复翻页撞上限的概率。
+- **放宽前端 AI 问答请求超时 (`BillNote_frontend/src/services/chat.ts`)**：请求超时由 60 秒调整为 180 秒，兼容思考模型多轮检索与深度推理耗时。
+- **YouTube `yt-dlp` 自动拉取 JS 挑战脚本与格式兜底 (`backend/app/downloaders/youtube_downloader.py`)**：启用 JS Runtime 时同步开启 `remote_components=["ejs:github"]`（解决全新环境缺少本地 `challenge-solver` 缓存导致的格式解析失败），并在视频格式选择末尾追加 `/best` 兜底。
+
 ## `v2.4.10` (2026-12-14)
 
 ### YouTube Stability & Instant Cookie Sync

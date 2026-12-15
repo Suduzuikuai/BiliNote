@@ -3,14 +3,15 @@
     <p align="center">
   <img src="./doc/icon.svg" alt="BiliNote Banner" width="50" height="50"  />
 </p>
-<h1 align="center" > BiliNote v2.4.10（社区维护修复版）</h1>
+<h1 align="center" > BiliNote v2.4.11（社区维护修复版）</h1>
 </div>
 
-> **📌 Fork 维护说明（2026-12-14 更新）**
+> **📌 Fork 维护说明（2026-12-16 更新）**
 > 本仓库基于上游 [JefferyHcool/BiliNote](https://github.com/JefferyHcool/BiliNote) `v2.4.5` 维护，针对 Windows/macOS 桌面端实际使用中遇到的高频 Bug 与上游尚未合并的优质社区 PR 进行了全栈修复与增强，并由 GitHub Actions 自动构建完整桌面端安装包。详见 [CHANGELOG_FORK.md](./CHANGELOG_FORK.md)。
 >
-> **本次 `v2.4.10` 核心新增与修复（共 19 项）：**
-> 1. **🔥 YouTube 稳定性全面强化（Node.js `js_runtimes` + 本地 MP4 直抽音轨免二次请求）**：`yt-dlp` 自动调用本机 `deno`/`node` 解签名消灭 `Requested format is not available`；已下好的 MP4 直接本地 `ffmpeg` 无损抽音轨，不再二次请求 YouTube 触发风控。
+> **本次 `v2.4.11` 核心新增与修复（共 21 项）：**
+> 1. **🔥 彻底修复 AI 问答静默空回复 + 放宽转录检索与超时**：工具调用满轮后显式使用 `tool_choice="none"` + 停工具提示，杜绝 Gemini 返回 `content=null` 被静默吞掉的问题；同时将工具上限提至 5 轮、单次转录查询放宽至 150 句、前端超时提至 180 秒。
+> 2. **🔥 YouTube 稳定性全面强化（`js_runtimes` + `ejs:github` 自动挑战脚本 + 本地 MP4 直抽音轨免二次请求）**：`yt-dlp` 自动调用本机 `deno`/`node` 并开启 `remote_components=["ejs:github"]` 与 `/best` 兜底消灭 `Requested format is not available`；已下好的 MP4 直接本地 `ffmpeg` 无损抽音轨，不再二次请求 YouTube 触发风控。
 > 2. **🔥 浏览器扩展内嵌「自动定时 + 令牌轮换即时防抖同步多平台 Cookie」**：支持 `cookies.onChanged` 监听（令牌一变 15 秒后自动推送）、每 30 分钟定时（可调）、浏览器启动及任务发起前自动同步 B 站 / YouTube 最新登录态（YouTube 自动导出标准 Netscape 格式、哈希去重、不覆盖独立代理）。
 > 2. **🔥 同视频多文风共享缓存 + 细粒度视频锁**：对同一视频连续或同时跑多种文风（详细/教程/商业等）时，只下载、转写、抽帧一次，其余任务自动复用共享缓存并发调大模型出稿，不再重复下载卡死；不同视频之间依然完全并发。
 > 2. **🔥 核显硬件解码（`d3d11va`）+ 关键帧场景检测（实测提速 ~200x）+ YouTube 优选 `<=720p H.264`**：Windows 自动调用 AMD/Intel/NVIDIA 核显硬解（失败自动回退软解），场景检测开启 `-skip_frame nokey` + `scale=320:-2`，21 分钟 4K 视频检测从 10+ 分钟降至 ~5 秒；YouTube 抽帧不再盲目下载 4K AV1 巨无霸。
@@ -30,7 +31,7 @@
 > 14. **全自动桌面端 CI 构建**：修复 PyInstaller 与 `setuptools<81` 兼容问题，推送标签自动产出完整 Windows 安装包（`Setup.exe` / `.msi`）与 macOS `.dmg`。
 >
 > **⬇️ 快速安装：**
-> 直接前往本仓库 [Releases](https://github.com/Suduzuikuai/BiliNote/releases) 下载最新 `v2.4.7` 完整桌面端安装包覆盖安装即可（保留原有笔记与配置）。
+> 直接前往本仓库 [Releases](https://github.com/Suduzuikuai/BiliNote/releases) 下载最新 `v2.4.11` 完整桌面端安装包覆盖安装即可（保留原有笔记与配置）。
 
 ---
 

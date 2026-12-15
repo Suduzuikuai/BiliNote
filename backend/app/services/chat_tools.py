@@ -128,9 +128,9 @@ def _lookup_transcript(data: dict, args: dict) -> str:
     if keyword:
         filtered = [s for s in filtered if keyword.lower() in s.get("text", "").lower()]
 
-    # 限制返回量，避免 token 爆炸
-    if len(filtered) > 50:
-        filtered = filtered[:50]
+    # 限制返回量，避免 token 爆炸（放宽至 150 句减少长视频反复翻页）
+    if len(filtered) > 150:
+        filtered = filtered[:150]
         truncated = True
     else:
         truncated = False

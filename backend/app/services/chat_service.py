@@ -112,8 +112,8 @@ def chat(
 
     logger.info(f"Chat: task_id={task_id}, model={model_name}")
 
-    # 4. Tool calling 循环（最多 3 轮）
-    max_rounds = 3
+    # 4. Tool calling 循环（最多 5 轮）
+    max_rounds = 5
     for round_i in range(max_rounds):
         response = gpt.client.chat.completions.create(
             model=gpt.model,
@@ -122,11 +122,18 @@ def chat(
             temperature=0.7,
         )
 
-        msg = response.choices[0].message
+        choice = response.choices[0]
+        msg = choice.message
 
-        # 没有工具调用，直接返回
+        # 没有工具调用，直接返回有效正文
         if not msg.tool_calls:
-            return {"answer": msg.content or "", "sources": sources}
+            answer = (msg.content or "").strip()
+            if answer:
+                return {"answer": answer, "sources": sources}
+            logger.warning(
+                f"Chat 第 {round_i + 1} 轮返回空正文 (finish_reason={choice.finish_reason})，尝试兜底生成"
+            )
+            break
 
         # 处理工具调用
         messages.append(msg)
@@ -148,11 +155,36 @@ def chat(
                 "content": result,
             })
 
-    # 超过最大轮次，做最后一次不带 tools 的调用
-    response = gpt.client.chat.completions.create(
-        model=gpt.model,
-        messages=messages,
-        temperature=0.7,
-    )
+    # 超过最大轮次或出现空正文，显式禁止继续调工具并要求模型基于已有信息直接作答
+    messages.append({
+        "role": "user",
+        "content": "工具查询已结束，请直接基于目前已获取的信息用中文回答上述问题，不要再调用任何工具。",
+    })
 
-    return {"answer": response.choices[0].message.content or "", "sources": sources}
+    try:
+        response = gpt.client.chat.completions.create(
+            model=gpt.model,
+            messages=messages,
+            tools=TOOLS,
+            tool_choice="none",
+            temperature=0.7,
+        )
+    except Exception as e:
+        # 部分 OpenAI 兼容中转可能不支持 tool_choice="none"，回退为不传 tools
+        logger.warning(f"tool_choice='none' 调用失败，回退不传 tools: {e}")
+        response = gpt.client.chat.completions.create(
+            model=gpt.model,
+            messages=messages,
+            temperature=0.7,
+        )
+
+    final_choice = response.choices[0]
+    answer = (final_choice.message.content or "").strip()
+    if not answer:
+        logger.error(
+            f"Chat 最终仍返回空正文: finish_reason={final_choice.finish_reason}, "
+            f"tool_calls={bool(final_choice.message.tool_calls)}"
+        )
+        raise RuntimeError("模型未返回有效回答，请重试或更换模型")
+
+    return {"answer": answer, "sources": sources}

@@ -106,7 +106,8 @@ def _apply_js_runtime(ydl_opts: dict) -> dict:
 
     if runtimes:
         ydl_opts["js_runtimes"] = runtimes
-        logger.info("yt-dlp YouTube 启用 JS Runtime: %s", list(runtimes.keys()))
+        ydl_opts["remote_components"] = ["ejs:github"]
+        logger.info("yt-dlp YouTube 启用 JS Runtime: %s (remote_components=ejs:github)", list(runtimes.keys()))
     return ydl_opts
 
 
@@ -266,7 +267,7 @@ class YoutubeDownloader(Downloader, ABC):
                 'bestvideo[height<=720][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]/'
                 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/'
                 'best[height<=720][ext=mp4]/'
-                'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]'
+                'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best'
             ),
             'outtmpl': output_path,
             'noplaylist': True,
